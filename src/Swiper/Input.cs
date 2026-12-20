@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 
 namespace Swiper;
 
@@ -6,6 +6,9 @@ namespace Swiper;
 static class Input
 {
     public const ushort Back = 0x08, Shift = 0x10, Ctrl = 0x11, Alt = 0x12, Caps = 0x14, Win = 0x5B;
+
+    /// <summary>Tags Swiper's own key events so KeyHook can tell them from the real keyboard.</summary>
+    public static readonly IntPtr Mark = 0x53575052;
 
     // shortcut: INPUT laid out for 64-bit only (40 bytes, union at 8); the publish is win-x64.
     [StructLayout(LayoutKind.Explicit, Size = 40)]
@@ -23,7 +26,7 @@ static class Input
     {
         // Arrows, Delete, Insert, Home/End/PgUp/PgDn and Win are extended keys.
         bool ext = vk is >= 0x21 and <= 0x2E or Win;
-        return new INPUT { type = 1, ki = new KEYBDINPUT { wVk = vk, wScan = (ushort)MapVirtualKey(vk, 0), dwFlags = (up ? KEYUP : 0) | (ext ? EXTENDED : 0) } };
+        return new INPUT { type = 1, ki = new KEYBDINPUT { wVk = vk, wScan = (ushort)MapVirtualKey(vk, 0), dwFlags = (up ? KEYUP : 0) | (ext ? EXTENDED : 0), dwExtraInfo = Mark } };
     }
 
     /// <summary>Set by `--test &lt;file&gt;`: what would be typed is written here instead of sent.</summary>
@@ -65,8 +68,8 @@ static class Input
         var list = new List<INPUT>();
         foreach (var c in s)
         {
-            list.Add(new INPUT { type = 1, ki = new KEYBDINPUT { wScan = c, dwFlags = UNICODE } });
-            list.Add(new INPUT { type = 1, ki = new KEYBDINPUT { wScan = c, dwFlags = UNICODE | KEYUP } });
+            list.Add(new INPUT { type = 1, ki = new KEYBDINPUT { wScan = c, dwFlags = UNICODE, dwExtraInfo = Mark } });
+            list.Add(new INPUT { type = 1, ki = new KEYBDINPUT { wScan = c, dwFlags = UNICODE | KEYUP, dwExtraInfo = Mark } });
         }
         Send(list);
     }

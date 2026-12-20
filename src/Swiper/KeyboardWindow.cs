@@ -36,6 +36,7 @@ sealed class KeyboardWindow : Window
     readonly List<Point> _trace = [];
     List<string> _shown = [];
     string? _lastSwipe; // what the last swipe typed (word + space), until anything else is typed
+    IntPtr _swipeWindow; // the window it was typed into
 
     public KeyboardWindow()
     {
@@ -98,8 +99,20 @@ sealed class KeyboardWindow : Window
             handled = true;
             return MA_NOACTIVATE;
         });
+        if (Input.TestLog == null) KeyHook.Start(RealBackspace, () => { if (_lastSwipe != null) EndWord(); });
     }
 
+    /// <summary>The real keyboard's Backspace right after a swipe deletes the whole word, like Swiper's own.</summary>
+    bool RealBackspace()
+    {
+        if (_lastSwipe == null || GetForegroundWindow() != _swipeWindow) return false;
+        int n = _lastSwipe.Length;
+        EndWord();
+        Dispatcher.BeginInvoke(() => Input.Backspace(n)); // after the hook returns
+        return true;
+    }
+
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr hwnd, int index);
     [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr hwnd, int index, int value);
 
@@ -290,6 +303,7 @@ sealed class KeyboardWindow : Window
     {
         if (_lastSwipe != null) Input.Backspace(_lastSwipe.Length);
         _lastSwipe = _shown[i] + " ";
+        _swipeWindow = GetForegroundWindow();
         Input.Text(_lastSwipe);
         for (int j = 0; j < _sugg.Length; j++)
         {
