@@ -36,7 +36,9 @@ sealed class KeyboardWindow : Window
     readonly List<Point> _trace = [];
     List<string> _shown = [];
     string? _lastSwipe; // what the last swipe typed (word + space), until anything else is typed
-    IntPtr _swipeWindow; // the window it was typed into
+    IntPtr _typedWindow; // the window Swiper or the real keyboard last typed into
+    bool _afterChar;     // what was typed there last ends in a character, not a space: a swipe then starts with a space
+    bool _lead;          // the last swipe started with that space
 
     public KeyboardWindow()
     {
@@ -99,15 +101,28 @@ sealed class KeyboardWindow : Window
             handled = true;
             return MA_NOACTIVATE;
         });
-        if (Input.TestLog == null) KeyHook.Start(RealBackspace, () => { if (_lastSwipe != null) EndWord(); });
+        if (Input.TestLog == null) KeyHook.Start(RealBackspace, (vk, shortcut) =>
+        {
+            if (_lastSwipe != null) EndWord();
+            if (!shortcut) Typed(vk);
+        });
+    }
+
+    void Typed(uint vk)
+    {
+        _typedWindow = GetForegroundWindow();
+        // Backspace usually leaves a character before the caret ("i " → "i").
+        _afterChar = vk is Input.Back or >= 0x30 and <= 0x39 or >= 0x41 and <= 0x5A or >= 0x60 and <= 0x6F
+                         or >= 0xBA and <= 0xC0 or >= 0xDB and <= 0xDE;
     }
 
     /// <summary>The real keyboard's Backspace right after a swipe deletes the whole word, like Swiper's own.</summary>
     bool RealBackspace()
     {
-        if (_lastSwipe == null || GetForegroundWindow() != _swipeWindow) return false;
+        if (_lastSwipe == null || GetForegroundWindow() != _typedWindow) return false;
         int n = _lastSwipe.Length;
         EndWord();
+        _afterChar = _lead;
         Dispatcher.BeginInvoke(() => Input.Backspace(n)); // after the hook returns
         return true;
     }
@@ -250,6 +265,7 @@ sealed class KeyboardWindow : Window
         {
             Input.Backspace(_lastSwipe.Length); // like a phone: backspace after a swipe takes the whole word
             EndWord();
+            _afterChar = _lead;
             return;
         }
         if (_lastSwipe != null && plain && k.Vk is 0xBC or 0xBE) Input.Backspace(1); // "word ," → "word,"
@@ -257,6 +273,7 @@ sealed class KeyboardWindow : Window
         var mods = _latched.ToList();
         if (k.Letter != null && _caps && !mods.Remove(Input.Shift)) mods.Add(Input.Shift);
         Input.Key(k.Vk, mods);
+        if (!mods.Any(m => m is Input.Ctrl or Input.Alt or Input.Win)) Typed(k.Vk); // a shortcut types nothing
         _latched.Clear();
         EndWord();
         Refresh();
@@ -271,6 +288,7 @@ sealed class KeyboardWindow : Window
         _latched.Clear();
         Refresh();
         _lastSwipe = null;
+        _lead = _afterChar && GetForegroundWindow() == _typedWindow; // "i" + swipe → "i remember"
         Put(0);
     }
 
@@ -302,8 +320,9 @@ sealed class KeyboardWindow : Window
     void Put(int i)
     {
         if (_lastSwipe != null) Input.Backspace(_lastSwipe.Length);
-        _lastSwipe = _shown[i] + " ";
-        _swipeWindow = GetForegroundWindow();
+        _lastSwipe = (_lead ? " " : "") + _shown[i] + " ";
+        _typedWindow = GetForegroundWindow();
+        _afterChar = false;
         Input.Text(_lastSwipe);
         for (int j = 0; j < _sugg.Length; j++)
         {

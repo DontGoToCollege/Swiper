@@ -3,7 +3,7 @@
 An on-screen keyboard for the Windows desktop that you can **swipe** like the keyboard on a phone.
 
 - **Click a key** and it types into whatever window you were typing in. The keyboard never takes the focus away from that window.
-- **Swipe a word:** hold the mouse button down on the first letter, slide across the letters of the word, and let go. Swiper works out the word and types it, followed by a space.
+- **Swipe a word:** hold the mouse button down on the first letter, slide across the letters of the word, and let go. Swiper works out the word and types it, followed by a space. If you'd just typed a letter (say "i"), it puts a space before the word too, so you get "i remember", not "iremember".
 - **Not the word you meant?** The bar along the top shows up to four guesses. Click another one and it replaces the word that was typed.
 - **Backspace** right after a swipe deletes the whole word, whether you click Swiper's key or press the one on your real keyboard. A comma or full stop right after a swipe goes where you'd expect ("word," not "word ,").
 - **Shift, Ctrl, Alt and Win** stay pressed for the next key (click them again to let go). Shift before a swipe capitalises the word. Caps makes letters and swiped words capitals until you click it again.

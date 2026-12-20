@@ -22,8 +22,8 @@ static class KeyHook
     static bool _swallowUp;
 
     /// <param name="backspace">Called on a plain Backspace press; returns true when Swiper handled it (the key is then swallowed).</param>
-    /// <param name="otherKey">Called on any other key press.</param>
-    public static void Start(Func<bool> backspace, Action otherKey)
+    /// <param name="otherKey">Called on any other key press with its key code, and whether Ctrl, Alt or Win is held (a shortcut, not typing).</param>
+    public static void Start(Func<bool> backspace, Action<uint, bool> otherKey)
     {
         _proc = (code, msg, data) =>
         {
@@ -39,7 +39,8 @@ static class KeyHook
                         _swallowUp = true;
                         return 1;
                     }
-                    if (down && k.vk is not (0x10 or 0xA0 or 0xA1 or 0x11 or 0xA2 or 0xA3 or 0x12 or 0xA4 or 0xA5 or 0x14)) otherKey();
+                    if (down && k.vk is not (0x10 or 0xA0 or 0xA1 or 0x11 or 0xA2 or 0xA3 or 0x12 or 0xA4 or 0xA5 or 0x14))
+                        otherKey(k.vk, Held(0x11) || Held(0x12) || Held(0x5B) || Held(0x5C));
                 }
             }
             return CallNextHookEx(IntPtr.Zero, code, msg, data);
