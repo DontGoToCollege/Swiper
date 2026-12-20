@@ -43,6 +43,7 @@ sealed class KeyboardWindow : Window
     public KeyboardWindow()
     {
         Title = "Swiper";
+        Icon = System.Windows.Media.Imaging.BitmapFrame.Create(new Uri("pack://application:,,,/swiper.ico")); // taskbar button
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
         Topmost = true;
