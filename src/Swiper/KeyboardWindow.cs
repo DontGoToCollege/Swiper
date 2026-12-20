@@ -75,6 +75,12 @@ sealed class KeyboardWindow : Window
         _canvas.MouseMove += CanvasMove;
         _canvas.MouseLeftButtonUp += CanvasUp;
         _canvas.LostMouseCapture += (_, _) => CancelPress();
+        _canvas.MouseLeave += (_, _) =>
+        {
+            if (!_mouseless) return;
+            _armed = _skipUp = false; // leaving the keys drops a mouseless swipe
+            CancelPress();
+        };
 
         var root = new Grid { Width = Layout.Width, Height = TotalH };
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(BarH) });
@@ -139,8 +145,7 @@ sealed class KeyboardWindow : Window
         var bar = new Grid();
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(150) });
         for (int i = 0; i < _sugg.Length; i++) bar.ColumnDefinitions.Add(new ColumnDefinition());
-        bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(BarH) });
-        bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(BarH) });
+        for (int i = 0; i < 3; i++) bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(BarH) });
 
         var ver = typeof(KeyboardWindow).Assembly.GetName().Version!;
         var title = Cell($"⠿ Swiper {ver.Major}.{ver.Minor}.{ver.Build}", 0, bar, 14);
@@ -156,7 +161,11 @@ sealed class KeyboardWindow : Window
             cell.MouseLeftButtonUp += (_, _) => Pick(n);
         }
 
-        var size = Cell("⤡", _sugg.Length + 1, bar, 20);
+        _modeCell = Cell("⤳", _sugg.Length + 1, bar, 20);
+        _modeCell.ToolTip = "Mouseless swiping: click the first letter, glide without holding the button, click the last letter";
+        _modeCell.MouseLeftButtonUp += (_, _) => SetMouseless(!_mouseless);
+
+        var size = Cell("⤡", _sugg.Length + 2, bar, 20);
         size.Cursor = Cursors.SizeNWSE;
         size.ToolTip = "Drag to resize";
         double startW = 0;
@@ -167,7 +176,7 @@ sealed class KeyboardWindow : Window
             Height = Width * TotalH / Layout.Width;
         }, () => startW = 0);
 
-        var close = Cell("✕", _sugg.Length + 2, bar, 18);
+        var close = Cell("✕", _sugg.Length + 3, bar, 18);
         close.ToolTip = "Close Swiper";
         close.MouseLeftButtonUp += (_, _) => Close();
         return bar;
@@ -199,9 +208,37 @@ sealed class KeyboardWindow : Window
 
     Key? KeyAt(Point p) => _keys.FirstOrDefault(k => k.Bounds.Contains(p));
 
-    void CanvasDown(object sender, MouseButtonEventArgs e) => Down(e.GetPosition(_canvas));
+    void CanvasDown(object sender, MouseButtonEventArgs e) => ButtonDown(e.GetPosition(_canvas));
     void CanvasMove(object sender, MouseEventArgs e) => Move(e.GetPosition(_canvas));
-    void CanvasUp(object sender, MouseButtonEventArgs e) => Up(e.GetPosition(_canvas));
+    void CanvasUp(object sender, MouseButtonEventArgs e) => ButtonUp(e.GetPosition(_canvas));
+
+    // Mouseless mode: click the first letter, glide with the button up, click the last letter.
+    bool _mouseless;
+    bool _armed;  // a mouseless swipe has started and waits for its ending click
+    bool _skipUp; // the button-up of a mouseless start or end click
+    Border? _modeCell;
+
+    void SetMouseless(bool on)
+    {
+        _mouseless = on;
+        _armed = _skipUp = false;
+        CancelPress();
+        _modeCell!.Background = on ? KeyLatched : Brushes.Transparent;
+        ((TextBlock)_modeCell.Child).Foreground = on ? Brushes.White : Dim;
+    }
+
+    void ButtonDown(Point p)
+    {
+        if (_armed) { _armed = false; _skipUp = true; Move(p); Up(p); return; } // the ending click
+        Down(p);
+        if (_mouseless && _down?.Letter != null) _armed = _skipUp = true;
+    }
+
+    void ButtonUp(Point p)
+    {
+        if (_skipUp) { _skipUp = false; return; }
+        Up(p);
+    }
 
     void Down(Point p)
     {
@@ -210,7 +247,9 @@ sealed class KeyboardWindow : Window
         _swiping = false;
         _trace.Clear();
         _trace.Add(p);
-        if (!_scripted) _canvas.CaptureMouse(); // a capture with no button down would take the real mouse
+        // No capture in mouseless mode (it would keep it after the button is up and take clicks on
+        // other windows), nor when scripted (a capture with no button down takes the real mouse).
+        if (!_scripted && !_mouseless) _canvas.CaptureMouse();
         Paint(_down, pressed: true);
     }
 
@@ -297,7 +336,8 @@ sealed class KeyboardWindow : Window
 
     /// <summary>
     /// Test mode (`--test log "steps"`), steps split by ";": "7.25,2" clicks the key at that
-    /// column,row in key units, "7.25,2 4,1 10,1" swipes through those points, "pick1" picks suggestion 1.
+    /// column,row in key units, "7.25,2 4,1 10,1" swipes through those points, "pick1" picks suggestion 1,
+    /// "mouseless" flips that mode (then a swipe is click, glide, click, and a lone point is one click).
     /// </summary>
     bool _scripted;
 
@@ -307,13 +347,17 @@ sealed class KeyboardWindow : Window
         foreach (var step in steps.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
         {
             if (step.StartsWith("pick")) { Pick(int.Parse(step[4..])); continue; }
+            if (step == "mouseless") { SetMouseless(!_mouseless); continue; }
             var pts = step.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(s => s.Split(','))
                 .Select(a => new Point(double.Parse(a[0], CultureInfo.InvariantCulture) * Layout.U,
                                        (double.Parse(a[1], CultureInfo.InvariantCulture) + 0.5) * Layout.U)).ToList();
-            Down(pts[0]);
+            ButtonDown(pts[0]);
+            if (_mouseless) ButtonUp(pts[0]); // mouseless: a click, then glide with the button up
             for (int i = 1; i < pts.Count; i++)
                 for (int s = 1; s <= 8; s++) Move(pts[i - 1] + (pts[i] - pts[i - 1]) * (s / 8.0));
-            Up(pts[^1]);
+            if (_mouseless && pts.Count == 1) continue;
+            if (_mouseless) ButtonDown(pts[^1]);
+            ButtonUp(pts[^1]);
         }
     }
 
